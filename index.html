@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nexus PDV | Demo</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="nexus">
+<header><div><strong><span class="logo">N</span>Nexus PDV</strong><span class="tag">DEMO OFFLINE</span></div></header>
+<main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+function download(filename, text, type) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([text], {type: type + ";charset=utf-8"}));
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+</script>
+<div class="row">
+  <div><small>01 / PREPARAÇÃO</small><h1>Implantação de terminal</h1>
+  <p>Configure um ponto de venda em um ambiente fictício. Nenhum disco será alterado.</p></div>
+  <button id="reset">Restaurar exemplo</button>
+</div>
+<div class="grid">
+  <section><div class="row"><h2>Configuração</h2><nav aria-label="Modo"><button id="fast" aria-pressed="true">Expresso</button><button id="advanced" aria-pressed="false">Avançado</button></nav></div>
+    <div class="fields">
+      <label>Loja<input id="store" inputmode="numeric" maxlength="4" value="0042"></label>
+      <label>Terminal<input id="pos" inputmode="numeric" maxlength="3" value="23"></label>
+      <label>Disco<select id="disk"><option>SSD · 128 GB</option><option>HD · 80 GB</option><option>Disco ausente</option></select></label>
+      <label>Memória<select id="ram"><option value="512">512 MB</option><option value="1024">1 GB</option><option value="2048" selected>2 GB</option><option value="4096">4 GB</option></select></label>
+      <label>Controladora<select id="bus" disabled><option>SATA</option><option>IDE</option></select></label>
+      <label>Inicialização<select id="boot" disabled><option>UEFI</option><option>Legacy</option></select></label>
+    </div>
+    <p>O modo avançado permite alterar a controladora e a inicialização.</p>
+  </section>
+  <section><div class="row"><h2>Plano de instalação</h2><small>LABORATÓRIO</small></div>
+    <dl>
+      <div><dt>Nome do terminal</dt><dd id="host"></dd></div>
+      <div><dt>IPv4 de exemplo</dt><dd id="address"></dd></div>
+      <div><dt>Disco e interface</dt><dd id="storage"></dd></div>
+      <div><dt>Particionamento</dt><dd id="layout"></dd></div>
+      <div><dt>Perfil</dt><dd id="profile"></dd></div>
+    </dl>
+    <div class="notice" role="status" id="note"></div>
+  </section>
+</div>
+<section>
+  <div class="row"><h2 id="step">Simulação pronta</h2><small id="percent">0%</small></div>
+  <progress aria-label="Progresso da simulação" max="5" value="0"></progress>
+  <ol id="steps"></ol>
+  <div class="actions"><button id="run" class="primary">Iniciar simulação</button><button id="report">Baixar relatório ↓</button></div>
+</section>
+<script>
+"use strict";
+const phases = ["Verificação", "Partições", "Sistema", "Rede", "Validação"];
+let timer = null, advanced = false, completed = 0, status = "Aguardando";
+function plan(store, pos, disk, ram, bus, boot) {
+  const errors = [];
+  const validStore = /^\d{1,4}$/.test(store) && Number(store) > 0;
+  const validPos = /^\d{1,3}$/.test(pos) && Number(pos) >= 1 && Number(pos) <= 154;
+  if (!validStore) errors.push("Informe uma loja entre 1 e 9999.");
+  if (!validPos) errors.push("Use um terminal entre 1 e 154 para a rede de exemplo.");
+  if (disk === "Disco ausente") errors.push("Disco ausente. Selecione um HD ou SSD para continuar.");
+  return {
+    host: validStore && validPos ? "L" + store.padStart(4,"0") + "-PDV" + String(Number(pos)).padStart(2,"0") : "—",
+    address: validPos ? "192.0.2." + (100 + Number(pos)) : "—",
+    storage: disk + " · " + bus,
+    layout: disk === "Disco ausente" ? "—" : "EXT4 + SWAP " + (ram < 2048 ? "2" : "1") + " GB",
+    profile: boot + (ram < 1024 ? " · Leve" : " · Padrão"),
+    ramMB: ram, errors,
+  };
+}
+function current() {
+  return plan($("store").value.trim(), $("pos").value.trim(), $("disk").value,
+    Number($("ram").value), $("bus").value, $("boot").value);
+}
+function paint() {
+  const data = current();
+  for (const key of ["host","address","storage","layout","profile"]) $(key).textContent = data[key];
+  $("note").classList.toggle("error", !!data.errors.length);
+  $("note").textContent = data.errors.join(" ") || "Configuração válida para a rede de demonstração.";
+  $("step").textContent = status;
+  $("percent").textContent = completed * 20 + "%";
+  document.querySelector("progress").value = completed;
+  $("steps").innerHTML = phases.map((phase,i) => `<li class="${i < completed ? "done" : ""}">${i < completed ? "✓" : i+1} · ${phase}</li>`).join("");
+  $("run").textContent = timer ? "Cancelar simulação" : "Iniciar simulação";
+  $("run").disabled = !!data.errors.length;
+  document.querySelectorAll("input, select, nav button").forEach(el => {
+    el.disabled = !!timer || (!advanced && ["bus","boot"].includes(el.id));
+  });
+}
+function update() {
+  completed = 0;
+  status = current().errors.length ? "Verificação bloqueada" : "Simulação pronta";
+  paint();
+}
+function stop(message) {
+  clearInterval(timer);
+  timer = null;
+  status = message;
+  paint();
+}
+function setMode(enabled) {
+  advanced = enabled;
+  $("fast").setAttribute("aria-pressed", !enabled);
+  $("advanced").setAttribute("aria-pressed", enabled);
+  if (!enabled) $("bus").selectedIndex = $("boot").selectedIndex = 0;
+  update();
+}
+$("advanced").onclick = () => setMode(true);
+$("fast").onclick = () => setMode(false);
+document.querySelectorAll("input, select").forEach(el => el.oninput = update);
+$("reset").onclick = () => {
+  stop("Reiniciado");
+  $("store").value = "0042";
+  $("pos").value = "23";
+  $("disk").selectedIndex = 0;
+  $("ram").value = "2048";
+  setMode(false);
+};
+function advance() {
+  completed++;
+  if (completed === phases.length) return stop("Simulação concluída");
+  status = "Simulando: " + phases[completed];
+  paint();
+}
+$("run").onclick = () => {
+  if (timer) return stop("Simulação cancelada");
+  if (current().errors.length) return update();
+  completed = 0;
+  status = "Simulando: " + phases[0];
+  timer = setInterval(advance, 850);
+  paint();
+};
+$("report").onclick = () => download("nexus-simulacao.json", JSON.stringify({
+  simulation: true, mode: advanced ? "Avançado" : "Expresso", status,
+  configuration: current(), finished: phases.slice(0,completed),
+}, null, 2), "application/json");
+update();
+const example = (s,p,d="SSD",r=2048) => plan(s,p,d,r,"SATA","UEFI");
+const checks = [
+  ["Identificação e IPv4 fictício", () => example("42","3").host === "L0042-PDV03" && example("42","23").address === "192.0.2.123"],
+  ["Limites da rede de demonstração", () => example("42","154").errors.length === 0 && example("42","155").errors.length > 0],
+  ["Disco ausente e perfil leve", () => example("42","3","Disco ausente").errors.length > 0 && example("42","3","HD",512).profile.endsWith("Leve")],
+];
+</script>
+<details>
+<summary>Validação da demonstração</summary>
+<button id="check">Executar testes</button><p id="results" role="status"></p>
+</details>
+</main>
+<script>
+function checkDemo() {
+  $("results").textContent = checks.map(([label, run]) => {
+    try { return (run() ? "✓ " : "Falhou: ") + label; }
+    catch { return "Falhou: " + label; }
+  }).join("\n");
+}
+$("check").onclick = checkDemo;
+</script>
+</body>
+</html>
